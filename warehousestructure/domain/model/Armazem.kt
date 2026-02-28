@@ -135,6 +135,18 @@ class Armazem(
         }
     }
 
+    /**
+     * Popula a lista interna de endereços durante a reconstituição do agregado
+     * a partir do banco de dados — sem disparar validações de negócio.
+     *
+     * Este método existe exclusivamente para o [ArmazemMapper.toDomainComEnderecos].
+     * Não deve ser chamado em nenhum outro contexto. O nome deliberadamente
+     * diferente de [adicionarEndereco] torna essa intenção clara.
+     */
+    fun carregarEndereco(endereco: EnderecoArmazenagem) {
+        _enderecos.add(endereco)
+    }
+
     fun limparEventos() = _eventos.clear()
 
     override fun equals(other: Any?): Boolean {

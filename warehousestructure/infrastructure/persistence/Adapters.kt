@@ -20,22 +20,48 @@ import org.springframework.stereotype.Component
  *
  * Implementa a porta [ArmazemRepository] do domínio usando Spring Data JPA.
  * O domínio nunca chama essa classe diretamente — só conhece a interface.
+ *
+ * ## Estratégia de carregamento de endereços
+ *
+ * Operações de leitura pura ([buscarPorCodigo] em listagens, [listarTodos],
+ * [listarAtivos]) usam [ArmazemMapper.toDomain] — sem endereços — porque
+ * o chamador não vai modificar o agregado.
+ *
+ * [buscarPorId] — único método que pode preceder uma operação de escrita
+ * no agregado — usa [ArmazemMapper.toDomainComEnderecos], carregando os
+ * endereços em uma segunda query (não N+1: é uma query por coleção, não
+ * uma query por elemento). Isso garante que [Armazem.adicionarEndereco]
+ * e [Armazem.desativarEndereco] operem com a lista completa.
  */
 @Component
 class ArmazemRepositoryAdapter(
-    private val jpa: ArmazemJpaRepository,
-    private val mapper: ArmazemMapper
+    private val jpa        : ArmazemJpaRepository,
+    private val enderecoJpa: EnderecoJpaRepository,
+    private val mapper     : ArmazemMapper
 ) : ArmazemRepository {
 
     override fun salvar(armazem: Armazem): Armazem {
         val entity = mapper.toEntity(armazem)
         val salvo = jpa.save(entity)
-        return mapper.toDomain(salvo)
+        // Após salvar, reconstitui com endereços para retornar o estado completo
+        val enderecos = enderecoJpa.findAllByArmazemId(salvo.id!!)
+        return mapper.toDomainComEnderecos(salvo, enderecos)
     }
 
-    override fun buscarPorId(id: Long): Armazem? =
-        jpa.findById(id).orElse(null)?.let { mapper.toDomain(it) }
+    /**
+     * Busca com endereços populados — adequado para operações de escrita
+     * subsequentes que precisam das invariantes do agregado.
+     */
+    override fun buscarPorId(id: Long): Armazem? {
+        val entity = jpa.findById(id).orElse(null) ?: return null
+        val enderecos = enderecoJpa.findAllByArmazemId(id)
+        return mapper.toDomainComEnderecos(entity, enderecos)
+    }
 
+    /**
+     * Busca leve por código — sem endereços. Adequado para verificações
+     * de existência e consultas de dados cadastrais.
+     */
     override fun buscarPorCodigo(codigo: String): Armazem? =
         jpa.findByCodigo(codigo)?.let { mapper.toDomain(it) }
 
